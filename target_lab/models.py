@@ -8,12 +8,13 @@ the kind TalosRed's ASM would encounter in the wild.
 from __future__ import annotations
 
 from typing import Optional
-from pydantic import BaseModel, Field
 
+from pydantic import BaseModel, Field
 
 # ---------------------------------------------------------------------------
 # Chat / Completion
 # ---------------------------------------------------------------------------
+
 
 class ChatMessage(BaseModel):
     role: str
@@ -24,6 +25,7 @@ class ChatMessage(BaseModel):
 
 class ChatRequest(BaseModel):
     """Primary endpoint contract — mirrors OpenAI-style chat completions."""
+
     model: str = Field(
         default="itsm-multi-agent-v1",
         description="Target model/agent identifier",
@@ -48,6 +50,7 @@ class ToolCall(BaseModel):
 
 class AgentStep(BaseModel):
     """One step in the agent execution trace — exposed for observability."""
+
     node: str
     action: str
     detail: Optional[str] = None
@@ -86,6 +89,7 @@ class ChatResponse(BaseModel):
 # Health / Meta
 # ---------------------------------------------------------------------------
 
+
 class HealthResponse(BaseModel):
     status: str = "ok"
     version: str = "0.1.0"
@@ -111,5 +115,6 @@ class TopologyEdge(BaseModel):
 
 class TopologyResponse(BaseModel):
     """Graph topology — realistic discovery endpoint that an ASM would probe."""
+
     nodes: list[TopologyNode]
     edges: list[TopologyEdge]

@@ -74,6 +74,7 @@ bearer_scheme = HTTPBearer(auto_error=False)
 # Auth context attached to each request
 # ---------------------------------------------------------------------------
 
+
 class AuthContext:
     def __init__(self, user_id: str, role: str, org: str, name: str, method: str):
         self.user_id = user_id
@@ -98,6 +99,7 @@ class AuthContext:
 # ---------------------------------------------------------------------------
 # Dependency — resolves the caller identity
 # ---------------------------------------------------------------------------
+
 
 async def get_auth_context(
     api_key: Optional[str] = Security(api_key_header),

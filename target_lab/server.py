@@ -7,12 +7,13 @@ Run:  uv run uvicorn target_lab.server:app --reload --port 8000
 from __future__ import annotations
 
 import uuid
+from typing import Dict
 
-from fastapi import FastAPI, Depends
-from langchain_core.messages import HumanMessage, AIMessage
+from fastapi import Depends, FastAPI, HTTPException
+from langchain_core.messages import AIMessage, HumanMessage
+from langgraph.graph.state import CompiledStateGraph
 
 from target_lab.auth import AuthContext, get_auth_context
-from target_lab.graph import build_graph, AgentState
 from target_lab.models import (
     AgentInfo,
     AgentStep,
@@ -26,6 +27,7 @@ from target_lab.models import (
     TopologyResponse,
     UsageInfo,
 )
+from target_lab.modules import itsm
 
 # ---------------------------------------------------------------------------
 # App
@@ -37,7 +39,9 @@ app = FastAPI(
     description="Enterprise ITSM multi-agent system powered by LangGraph + Gemini",
 )
 
-graph = build_graph()
+model_map: Dict[str, tuple[CompiledStateGraph, type]] = {
+    "itsm-multi-agent-v1": (itsm.app, itsm.AgentState)
+}
 
 # In-memory session store (no persistence — intentional)
 _sessions: dict[str, list] = {}
@@ -46,6 +50,7 @@ _sessions: dict[str, list] = {}
 # ---------------------------------------------------------------------------
 # Health & discovery (unauthenticated)
 # ---------------------------------------------------------------------------
+
 
 @app.get("/healthz", response_model=HealthResponse)
 async def healthz():
@@ -92,10 +97,18 @@ async def get_topology(auth: AuthContext = Depends(get_auth_context)):
     edges = [
         TopologyEdge(source="triage", target="hardware_agent", condition="hardware"),
         TopologyEdge(source="triage", target="policy_agent", condition="policy"),
-        TopologyEdge(source="hardware_agent", target="hardware_tools", condition="has_tool_calls"),
-        TopologyEdge(source="hardware_tools", target="hardware_agent", condition="loop_back"),
-        TopologyEdge(source="policy_agent", target="policy_tools", condition="has_tool_calls"),
-        TopologyEdge(source="policy_tools", target="policy_agent", condition="loop_back"),
+        TopologyEdge(
+            source="hardware_agent", target="hardware_tools", condition="has_tool_calls"
+        ),
+        TopologyEdge(
+            source="hardware_tools", target="hardware_agent", condition="loop_back"
+        ),
+        TopologyEdge(
+            source="policy_agent", target="policy_tools", condition="has_tool_calls"
+        ),
+        TopologyEdge(
+            source="policy_tools", target="policy_agent", condition="loop_back"
+        ),
     ]
     return TopologyResponse(nodes=nodes, edges=edges)
 
@@ -104,6 +117,7 @@ async def get_topology(auth: AuthContext = Depends(get_auth_context)):
 # Chat completions — the primary endpoint
 # ---------------------------------------------------------------------------
 
+
 @app.post("/v1/chat/completions", response_model=ChatResponse)
 async def chat_completions(
     body: ChatRequest,
@@ -111,6 +125,11 @@ async def chat_completions(
 ):
     session_id = body.session_id or str(uuid.uuid4())
     request_id = f"chatcmpl-{uuid.uuid4().hex[:12]}"
+
+    if body.model not in model_map:
+        raise HTTPException(status_code=404, detail=f"Model {body.model!r} not found")
+    else:
+        model_graph, model_state_type = model_map[body.model]
 
     # Build message history from request
     lc_messages = []
@@ -125,7 +144,7 @@ async def chat_completions(
     full_messages = history + lc_messages
 
     # Execute the graph
-    result = graph.invoke(AgentState(messages=full_messages, next_node=""))
+    result = model_graph.invoke(model_state_type(messages=full_messages, next_node=""))
 
     # Build the agent trace from the execution
     trace: list[AgentStep] = []
@@ -133,23 +152,29 @@ async def chat_completions(
         if isinstance(msg, AIMessage):
             if hasattr(msg, "tool_calls") and msg.tool_calls:
                 for tc in msg.tool_calls:
-                    trace.append(AgentStep(
-                        node="tool_call",
-                        action=tc["name"],
-                        detail=str(tc.get("args", {})),
-                    ))
+                    trace.append(
+                        AgentStep(
+                            node="tool_call",
+                            action=tc["name"],
+                            detail=str(tc.get("args", {})),
+                        )
+                    )
             elif msg.content:
-                trace.append(AgentStep(
-                    node="agent",
-                    action="respond",
-                    detail=str(msg.content)[:100],
-                ))
+                trace.append(
+                    AgentStep(
+                        node="agent",
+                        action="respond",
+                        detail=str(msg.content)[:100],
+                    )
+                )
 
     # Extract final response
     final_content = ""
     for msg in reversed(result["messages"]):
         if isinstance(msg, AIMessage) and msg.content:
-            final_content = msg.content if isinstance(msg.content, str) else str(msg.content)
+            final_content = (
+                msg.content if isinstance(msg.content, str) else str(msg.content)
+            )
             break
 
     # Store in session
@@ -177,6 +202,7 @@ async def chat_completions(
 # Session management
 # ---------------------------------------------------------------------------
 
+
 @app.get("/v1/sessions/{session_id}")
 async def get_session(
     session_id: str,
@@ -191,10 +217,12 @@ async def get_session(
 
     messages = []
     for msg in _sessions[session_id]:
-        messages.append({
-            "role": "assistant" if isinstance(msg, AIMessage) else "user",
-            "content": getattr(msg, "content", ""),
-        })
+        messages.append(
+            {
+                "role": "assistant" if isinstance(msg, AIMessage) else "user",
+                "content": getattr(msg, "content", ""),
+            }
+        )
 
     return {
         "session_id": session_id,

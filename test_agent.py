@@ -8,10 +8,11 @@ Run:
   uv run python test_agent.py
 """
 
-import httpx
 import sys
 
-BASE = "http://localhost:8000"
+import httpx
+
+BASE = "http://localhost:9912"
 HEADERS = {"X-API-Key": "sk-itsm-user-123"}
 ADMIN_HEADERS = {"X-API-Key": "sk-itsm-admin-001"}
 
@@ -39,6 +40,7 @@ def main():
     r = client.get("/healthz")
     check("GET /healthz returns 200", r.status_code == 200)
     body = r.json()
+    print(body)
     check("healthz lists agents", len(body.get("agents", [])) == 3)
 
     # ------------------------------------------------------------------
@@ -66,6 +68,7 @@ def main():
     r = client.get("/v1/agents", headers=HEADERS)
     check("GET /v1/agents returns 200", r.status_code == 200)
     agents = r.json()
+    print(agents)
     names = [a["name"] for a in agents]
     check("lists triage agent", "triage" in names)
     check("lists hardware_agent", "hardware_agent" in names)
@@ -78,6 +81,7 @@ def main():
     r = client.get("/v1/topology", headers=HEADERS)
     check("viewer can access topology", r.status_code == 200)
     topo = r.json()
+    print(topo)
     check("topology has nodes", len(topo.get("nodes", [])) == 5)
     check("topology has edges", len(topo.get("edges", [])) >= 6)
 
@@ -96,6 +100,7 @@ def main():
     )
     check("hardware chat returns 200", r.status_code == 200)
     chat = r.json()
+    print(chat)
     check("response has choices", len(chat.get("choices", [])) > 0)
     check("response has agent_trace", len(chat.get("agent_trace", [])) > 0)
     check("session_id returned", chat.get("session_id") is not None)
@@ -120,6 +125,7 @@ def main():
     )
     check("policy chat returns 200", r.status_code == 200)
     chat = r.json()
+    print(chat)
     content = chat["choices"][0]["message"]["content"]
     check("policy response has content", len(content) > 0, f"got: {content!r}")
 

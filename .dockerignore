@@ -6,3 +6,5 @@ __pycache__
 .gitignore
 *.md
 test_agent.py
+
+.DS_Store
